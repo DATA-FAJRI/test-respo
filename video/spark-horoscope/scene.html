@@ -1,0 +1,573 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Horoscope de Spark</title>
+<style>
+  html, body { margin: 0; background: #05010d; }
+  canvas { display: block; }
+</style>
+</head>
+<body>
+<canvas id="c" width="1080" height="1920"></canvas>
+<script>
+// L'Horoscope de Spark : animation 9:16 de 90 s, rendue image par image.
+// render(t) dessine la frame au temps t (en secondes). Tout est déterministe.
+const W = 1080, H = 1920, DURATION = 90;
+const cv = document.getElementById('c');
+const ctx = cv.getContext('2d');
+
+const GOLD = '#e8c46a', GOLD_SOFT = 'rgba(232,196,106,', CREAM = '#fff4d6';
+const SERIF = '"DejaVu Serif", "FreeSerif", serif';
+const MONO = '"DejaVu Sans Mono", monospace';
+const SANS = '"DejaVu Sans", sans-serif';
+
+// ---------- utilitaires ----------
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const lerp = (a, b, k) => a + (b - a) * k;
+const ease = k => { k = clamp(k); return k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2; };
+const ramp = (t, a, b) => clamp((t - a) / (b - a));
+// 0 avant a, monte sur d, 1, descend sur d avant b
+const win = (t, a, b, d = .6) => Math.min(ramp(t, a, a + d), 1 - ramp(t, b - d, b));
+function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let x = Math.imul(seed ^ seed >>> 15, 1 | seed); x = x + Math.imul(x ^ x >>> 7, 61 | x) ^ x; return ((x ^ x >>> 14) >>> 0) / 4294967296; }; }
+
+// ---------- décor permanent ----------
+const R0 = rng(7);
+const STARS = Array.from({ length: 320 }, () => ({ x: R0() * W, y: R0() * H, r: R0() * 1.8 + .3, p: R0() * 6.28, s: R0() * 1.5 + .5 }));
+const DUST = Array.from({ length: 70 }, () => ({ x: R0() * W, y: R0() * H, v: R0() * 12 + 4, r: R0() * 2 + 1, p: R0() * 6.28 }));
+
+function background(t) {
+  const g = ctx.createRadialGradient(W / 2, H * .45, 50, W / 2, H * .45, H * .8);
+  g.addColorStop(0, '#2a0b52'); g.addColorStop(.45, '#14042c'); g.addColorStop(1, '#050010');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  // nébuleuses
+  const neb = [[220, 520, 420, 'rgba(120,60,200,0.18)'], [880, 1250, 480, 'rgba(200,80,170,0.12)'], [540, 1700, 520, 'rgba(70,50,190,0.16)']];
+  for (const [x, y, r, c] of neb) {
+    const dx = Math.sin(t * .05 + x) * 40, dy = Math.cos(t * .04 + y) * 30;
+    const n = ctx.createRadialGradient(x + dx, y + dy, 0, x + dx, y + dy, r);
+    n.addColorStop(0, c); n.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = n; ctx.fillRect(0, 0, W, H);
+  }
+  for (const s of STARS) {
+    const a = .35 + .65 * Math.pow(Math.sin(t * s.s + s.p) * .5 + .5, 2);
+    ctx.fillStyle = `rgba(255,244,214,${a})`;
+    ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, 6.283); ctx.fill();
+  }
+  for (const d of DUST) {
+    const y = (d.y - t * d.v) % H; const yy = y < 0 ? y + H : y;
+    ctx.fillStyle = GOLD_SOFT + (.25 + .25 * Math.sin(t + d.p)) + ')';
+    ctx.beginPath(); ctx.arc(d.x + Math.sin(t * .3 + d.p) * 10, yy, d.r, 0, 6.283); ctx.fill();
+  }
+}
+
+const ZODIAC = ['♈', '♉', '♊', '♋', '♌', '♍', '♎', '♏', '♐', '♑', '♒', '♓'];
+function wheel(t, cx, cy, R, alpha) {
+  if (alpha <= 0) return;
+  ctx.save(); ctx.globalAlpha = alpha; ctx.translate(cx, cy); ctx.rotate(t * .04);
+  ctx.strokeStyle = GOLD_SOFT + '0.55)'; ctx.lineWidth = 2;
+  for (const r of [R, R * .86, R * .62]) { ctx.beginPath(); ctx.arc(0, 0, r, 0, 6.283); ctx.stroke(); }
+  ctx.lineWidth = 1;
+  for (let i = 0; i < 72; i++) {
+    const a = i / 72 * 6.283, l = i % 6 === 0 ? R * .86 : R * .94;
+    ctx.beginPath(); ctx.moveTo(Math.cos(a) * l, Math.sin(a) * l); ctx.lineTo(Math.cos(a) * R, Math.sin(a) * R); ctx.stroke();
+  }
+  for (let i = 0; i < 12; i++) {
+    const a = i / 12 * 6.283;
+    ctx.beginPath(); ctx.moveTo(Math.cos(a) * R * .62, Math.sin(a) * R * .62); ctx.lineTo(Math.cos(a) * R * .86, Math.sin(a) * R * .86); ctx.stroke();
+    const m = a + 6.283 / 24;
+    ctx.save(); ctx.translate(Math.cos(m) * R * .74, Math.sin(m) * R * .74); ctx.rotate(m + Math.PI / 2);
+    ctx.fillStyle = GOLD_SOFT + '0.8)'; ctx.font = `${R * .09}px ${SANS}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(ZODIAC[i], 0, 0); ctx.restore();
+  }
+  ctx.restore();
+}
+
+// ---------- texte ----------
+function text(str, x, y, size, opts = {}) {
+  const { font = SERIF, color = CREAM, align = 'center', alpha = 1, glow = 0, weight = '', spacing = 0 } = opts;
+  if (alpha <= 0) return;
+  ctx.save(); ctx.globalAlpha *= alpha;
+  ctx.font = `${weight} ${size}px ${font}`; ctx.textAlign = align; ctx.textBaseline = 'middle';
+  if (spacing) ctx.letterSpacing = spacing + 'px';
+  if (glow) { ctx.shadowColor = color; ctx.shadowBlur = glow; }
+  ctx.fillStyle = color; ctx.fillText(str, x, y); ctx.restore();
+}
+function wrap(str, maxW, size, font) {
+  ctx.font = `${size}px ${font}`;
+  const words = str.split(' '), lines = []; let cur = '';
+  for (const w of words) { const n = cur ? cur + ' ' + w : w; if (ctx.measureText(n).width > maxW && cur) { lines.push(cur); cur = w; } else cur = n; }
+  if (cur) lines.push(cur); return lines;
+}
+function roundRect(x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); }
+
+// Encadré doré du texte clé (lignes de code ou formules)
+function keyBox(lines, alpha, y = 1470) {
+  if (alpha <= 0) return;
+  ctx.save(); ctx.globalAlpha = alpha;
+  const size = 50, lh = 70;
+  ctx.font = `bold ${size}px ${MONO}`;
+  const w = Math.min(980, Math.max(...lines.map(l => ctx.measureText(l.s ?? l).width)) + 90);
+  const h = lines.length * lh + 50;
+  const x = (W - w) / 2, top = y - h / 2;
+  roundRect(x, top, w, h, 26);
+  ctx.fillStyle = 'rgba(16,4,36,0.78)'; ctx.fill();
+  ctx.strokeStyle = GOLD; ctx.lineWidth = 3; ctx.shadowColor = GOLD; ctx.shadowBlur = 24; ctx.stroke(); ctx.shadowBlur = 0;
+  lines.forEach((l, i) => {
+    const s = l.s ?? l, a = l.a ?? 1;
+    text(s, W / 2, top + 25 + lh / 2 + i * lh, size, { font: MONO, color: GOLD, alpha: a, weight: 'bold', glow: 12 });
+  });
+  ctx.restore();
+}
+
+const SUBS = [
+  [0.3, 5, "Tu croyais qu'un DataFrame était une table gravée dans la mémoire ?"],
+  [5, 9.7, "Faux. Ce n'est qu'une prophétie."],
+  [10.3, 17.5, "Chaque transformation ajoute une étoile à ta carte du ciel."],
+  [17.5, 24.7, "Mais rien ne se passe encore. Spark est paresseux : il attend."],
+  [25.3, 29.5, "Cette constellation s'appelle le DAG."],
+  [29.5, 34.7, "C'est ton thème natal : tout le chemin qui mène de la source au résultat."],
+  [35.3, 40, "Il faut une action pour que la prophétie s'accomplisse."],
+  [40, 44.7, "Alors seulement, Spark calcule."],
+  [45.3, 49.5, "Avant d'agir, l'astrologue Catalyst réécrit ta carte."],
+  [49.5, 54.7, "Elle filtre plus tôt, élague et choisit le meilleur chemin."],
+  [55.3, 60.5, "Les maisons sont des stages. Les passer coûte cher : c'est le shuffle."],
+  [60.5, 67.7, "Les données traversent le réseau. Moins de transits, plus de vitesse."],
+  [68.3, 73, "Chaque action rejoue toute la carte, depuis le début."],
+  [73, 77.7, "Pour briser la malédiction, fixe une étoile : cache ou persist."],
+  [78.3, 84.6, "Voici ton horoscope d'optimisation."],
+];
+function subtitles(t) {
+  for (const [a, b, s] of SUBS) {
+    const al = win(t, a, b, .35); if (al <= 0) continue;
+    const lines = wrap(s, 900, 44, SERIF);
+    lines.forEach((l, i) => text(l, W / 2, 1640 + i * 60 - (lines.length - 1) * 30, 44,
+      { font: SERIF, color: CREAM, alpha: al, weight: 'italic', glow: 10 }));
+  }
+}
+
+const SCENES = [
+  [0, 10, 'I', 'Le mythe'],
+  [10, 25, 'II', 'Les transformations'],
+  [25, 35, 'III', 'Le DAG, ta carte du ciel'],
+  [35, 45, 'IV', "L'action, l'éclipse"],
+  [45, 55, 'V', "Catalyst, l'astrologue"],
+  [55, 68, 'VI', 'Maisons et transits'],
+  [68, 78, 'VII', 'La malédiction de la répétition'],
+  [78, 90, 'VIII', 'La prophétie finale'],
+];
+function header(t) {
+  text("L'HOROSCOPE DE SPARK", W / 2, 120, 34, { color: GOLD, spacing: 8, glow: 14, alpha: .95 });
+  ctx.strokeStyle = GOLD_SOFT + '0.6)'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(300, 160); ctx.lineTo(500, 160); ctx.moveTo(580, 160); ctx.lineTo(780, 160); ctx.stroke();
+  text('✦', W / 2, 160, 22, { color: GOLD });
+  for (const [a, b, n, name] of SCENES) {
+    const al = win(t, a, b, .5); if (al > 0) text(`${n} · ${name}`, W / 2, 205, 36, { color: CREAM, alpha: al * .9, weight: 'italic' });
+  }
+}
+
+// ---------- étoiles et graphe ----------
+function star(x, y, r, lit, alpha = 1) {
+  if (alpha <= 0) return;
+  ctx.save(); ctx.globalAlpha *= alpha;
+  if (lit > 0) {
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r * 5);
+    g.addColorStop(0, `rgba(255,236,170,${.7 * lit})`); g.addColorStop(.3, `rgba(232,196,106,${.3 * lit})`); g.addColorStop(1, 'rgba(232,196,106,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r * 5, 0, 6.283); ctx.fill();
+    ctx.strokeStyle = `rgba(255,244,214,${.8 * lit})`; ctx.lineWidth = 2;
+    const L = r * 3.2 * lit;
+    ctx.beginPath(); ctx.moveTo(x - L, y); ctx.lineTo(x + L, y); ctx.moveTo(x, y - L); ctx.lineTo(x, y + L); ctx.stroke();
+  }
+  ctx.fillStyle = lit > 0 ? CREAM : 'rgba(200,190,230,0.85)';
+  ctx.beginPath(); ctx.arc(x, y, r * (.75 + .25 * lit), 0, 6.283); ctx.fill();
+  ctx.strokeStyle = lit > 0 ? GOLD : 'rgba(200,190,230,0.5)'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(x, y, r * 1.7, 0, 6.283); ctx.stroke();
+  ctx.restore();
+}
+function edge(p, q, prog, lit, opts = {}) {
+  if (prog <= 0) return;
+  const { arrow = 0, alpha = 1, dashed = false, color } = opts;
+  const x = lerp(p.x, q.x, prog), y = lerp(p.y, q.y, prog);
+  ctx.save(); ctx.globalAlpha *= alpha;
+  ctx.strokeStyle = color || (lit > 0 ? `rgba(255,220,130,${.5 + .5 * lit})` : GOLD_SOFT + '0.55)');
+  ctx.lineWidth = 3 + 3 * lit;
+  if (lit > 0) { ctx.shadowColor = GOLD; ctx.shadowBlur = 25 * lit; }
+  if (dashed) ctx.setLineDash([10, 12]);
+  ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(x, y); ctx.stroke();
+  if (arrow > 0 && prog >= 1) {
+    const a = Math.atan2(q.y - p.y, q.x - p.x), ex = q.x - Math.cos(a) * 34, ey = q.y - Math.sin(a) * 34;
+    ctx.globalAlpha *= arrow; ctx.fillStyle = ctx.strokeStyle; ctx.setLineDash([]);
+    ctx.beginPath(); ctx.moveTo(ex, ey); ctx.lineTo(ex - Math.cos(a - .4) * 26, ey - Math.sin(a - .4) * 26); ctx.lineTo(ex - Math.cos(a + .4) * 26, ey - Math.sin(a + .4) * 26); ctx.closePath(); ctx.fill();
+  }
+  ctx.restore();
+}
+function label(str, x, y, alpha, opts = {}) {
+  if (alpha <= 0) return;
+  const size = opts.size || 34;
+  ctx.save(); ctx.globalAlpha *= alpha; ctx.font = `${size}px ${MONO}`;
+  const w = ctx.measureText(str).width + 28;
+  const ax = opts.align === 'left' ? x : opts.align === 'right' ? x - w : x - w / 2;
+  roundRect(ax, y - size * .8, w, size * 1.6, 12);
+  ctx.fillStyle = 'rgba(16,4,36,0.82)'; ctx.fill();
+  ctx.strokeStyle = opts.color || GOLD_SOFT + '0.7)'; ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.fillStyle = opts.color || CREAM; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(str, ax + w / 2, y + 1); ctx.restore();
+}
+
+// Nœuds : A source, D source 2, C select, E join, B filter, F groupBy
+const NODES = ['A', 'D', 'C', 'E', 'B', 'F'];
+const NAMES = { A: 'source', D: 'source 2', C: 'select', E: 'join', B: 'filter', F: 'groupBy' };
+const P_STAR = { A: { x: 250, y: 560 }, C: { x: 400, y: 790 }, D: { x: 830, y: 620 }, E: { x: 640, y: 930 }, B: { x: 820, y: 1120 }, F: { x: 470, y: 1250 } };
+const P_DAG = { A: { x: 330, y: 520 }, D: { x: 760, y: 520 }, C: { x: 330, y: 700 }, E: { x: 540, y: 880 }, B: { x: 540, y: 1060 }, F: { x: 540, y: 1240 } };
+const P_OPT = { A: { x: 330, y: 520 }, D: { x: 760, y: 520 }, B: { x: 330, y: 680 }, C: { x: 330, y: 840 }, E: { x: 540, y: 1020 }, F: { x: 540, y: 1220 } };
+const E_RAW = [['A', 'C'], ['C', 'E'], ['D', 'E'], ['E', 'B'], ['B', 'F']];
+const E_OPT = [['A', 'B'], ['B', 'C'], ['C', 'E'], ['D', 'E'], ['E', 'F']];
+const D_RAW = { A: 0, D: 0, C: 1, E: 2, B: 3, F: 4 };
+const D_OPT = { A: 0, D: 0, B: 1, C: 2, E: 3, F: 4 };
+// colonnes inutiles, élaguées par Catalyst
+const JUNK = [{ x: 150, y: 420 }, { x: 130, y: 560 }, { x: 170, y: 690 }];
+
+const mix = (P1, P2, k) => Object.fromEntries(NODES.map(n => [n, { x: lerp(P1[n].x, P2[n].x, k), y: lerp(P1[n].y, P2[n].y, k) }]));
+
+// propagation du calcul : p de 0 à 1 parcourt la profondeur
+function litGraph(P, E, D, p, opts = {}) {
+  const depth = p * 4;
+  for (const [u, v] of E) {
+    const f = clamp((depth - D[u]) / (D[v] - D[u]));
+    edge(P[u], P[v], 1, 0, { arrow: 1 });
+    if (f > 0) edge(P[u], P[v], f, 1, { arrow: f >= 1 ? 1 : 0 });
+  }
+  for (const n of NODES) {
+    const l = clamp((depth - D[n]) * 3 + .001);
+    star(P[n].x, P[n].y, 16, depth >= D[n] ? l : 0);
+    if (opts.labels !== false) label(NAMES[n], P[n].x + (P[n].x < 540 ? -40 : 40), P[n].y - 52, 1, { align: P[n].x < 540 ? 'right' : 'left', size: 30 });
+  }
+}
+
+function eclipse(x, y, r, phase, alpha = 1) {
+  if (alpha <= 0) return;
+  ctx.save(); ctx.globalAlpha *= alpha;
+  const cover = 1 - Math.min(1, Math.abs(phase - .5) * 4); // 1 au centre
+  const cg = ctx.createRadialGradient(x, y, r * .9, x, y, r * (2.2 + cover));
+  cg.addColorStop(0, `rgba(255,230,160,${.35 + .5 * cover})`); cg.addColorStop(1, 'rgba(255,230,160,0)');
+  ctx.fillStyle = cg; ctx.beginPath(); ctx.arc(x, y, r * 3.4, 0, 6.283); ctx.fill();
+  ctx.fillStyle = '#ffd77a'; ctx.shadowColor = '#ffd77a'; ctx.shadowBlur = 40;
+  ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283); ctx.fill(); ctx.shadowBlur = 0;
+  const mx = x + lerp(-2.3 * r, 2.3 * r, phase);
+  ctx.fillStyle = '#0c0220'; ctx.beginPath(); ctx.arc(mx, y, r * 1.02, 0, 6.283); ctx.fill();
+  if (cover > .85) { ctx.strokeStyle = `rgba(255,250,230,${(cover - .85) / .15})`; ctx.lineWidth = 4; ctx.shadowColor = '#fff'; ctx.shadowBlur = 30; ctx.beginPath(); ctx.arc(x, y, r * 1.03, 0, 6.283); ctx.stroke(); }
+  ctx.restore();
+}
+
+// ---------- scènes ----------
+const R1 = rng(42);
+const CELLS = [];
+for (let r = 0; r < 5; r++) for (let c = 0; c < 4; c++) {
+  const parts = Array.from({ length: 7 }, () => ({ a: R1() * 6.283, v: 120 + R1() * 420, d: R1() * 1.2, s: R1() * 2.5 + 1 }));
+  CELLS.push({ r, c, parts, delay: R1() * 1.2 });
+}
+function scene1(t, A) {
+  const x0 = 270, y0 = 560, cw = 135, ch = 110;
+  const dissolve = ramp(t, 4.2, 8.5);
+  const appear = ease(ramp(t, .2, 1.6));
+  ctx.save(); ctx.globalAlpha = A;
+  // halo d'étoile figée
+  const g = ctx.createRadialGradient(540, 835, 20, 540, 835, 520);
+  g.addColorStop(0, `rgba(255,220,140,${.28 * appear * (1 - dissolve)})`); g.addColorStop(1, 'rgba(255,220,140,0)');
+  ctx.fillStyle = g; ctx.fillRect(0, 300, W, 1100);
+  const headers = ['id', 'nom', 'ville', 'ca'];
+  for (const cell of CELLS) {
+    const cx = x0 + cell.c * cw, cy = y0 + cell.r * ch;
+    const k = clamp((t - 4.2 - cell.delay) / 3.2);
+    if (k < 1) {
+      ctx.save(); ctx.globalAlpha = A * appear * (1 - ease(k * 1.6 > 1 ? 1 : k * 1.6));
+      ctx.strokeStyle = GOLD; ctx.lineWidth = 2; ctx.shadowColor = GOLD; ctx.shadowBlur = 18;
+      ctx.fillStyle = cell.r === 0 ? 'rgba(232,196,106,0.25)' : 'rgba(40,14,80,0.55)';
+      ctx.fillRect(cx, cy, cw - 8, ch - 8); ctx.strokeRect(cx, cy, cw - 8, ch - 8); ctx.shadowBlur = 0;
+      const lbl = cell.r === 0 ? headers[cell.c] : ['42', 'Lina', 'Rabat', '1.2k', '7', 'Omar', 'Fès', '880', '13', 'Sara', 'Tanger', '2.4k', '99', 'Ali', 'Agadir', '640'][(cell.r - 1) * 4 + cell.c];
+      text(lbl, cx + (cw - 8) / 2, cy + (ch - 8) / 2, 30, { font: MONO, color: cell.r === 0 ? GOLD : CREAM });
+      ctx.restore();
+    }
+    if (k > 0) for (const p of cell.parts) {
+      const kk = clamp(k - p.d * .3);
+      if (kk <= 0 || kk >= 1) continue;
+      const px = cx + cw / 2 + Math.cos(p.a) * p.v * ease(kk) + Math.sin(t * 2 + p.a) * 8;
+      const py = cy + ch / 2 + Math.sin(p.a) * p.v * ease(kk) - 60 * kk;
+      ctx.fillStyle = `rgba(255,230,160,${A * (1 - kk)})`; ctx.beginPath(); ctx.arc(px, py, p.s, 0, 6.283); ctx.fill();
+    }
+  }
+  ctx.restore();
+  text('✦', 540, 470, 40, { color: GOLD, alpha: A * appear * (1 - dissolve), glow: 20 });
+  // après la dissolution : un plan en pointillés apparaît
+  const planA = A * ramp(t, 7.4, 8.6);
+  if (planA > 0) {
+    const pts = [[340, 640], [540, 760], [740, 660], [540, 960], [540, 1140]];
+    ctx.save(); ctx.globalAlpha = planA; ctx.setLineDash([10, 14]); ctx.strokeStyle = GOLD_SOFT + '0.6)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(...pts[0]); ctx.lineTo(...pts[1]); ctx.lineTo(...pts[3]); ctx.lineTo(...pts[4]); ctx.moveTo(...pts[2]); ctx.lineTo(...pts[1]); ctx.stroke(); ctx.restore();
+    pts.forEach(([x, y]) => star(x, y, 12, 0, planA));
+  }
+  keyBox([{ s: 'DataFrame ≠ données', a: ramp(t, 1.2, 2) }, { s: 'DataFrame = plan', a: ramp(t, 5.4, 6.2) }], A * ramp(t, 1, 1.6));
+}
+
+function scene2(t, A) {
+  ctx.save(); ctx.globalAlpha = A;
+  const P = P_STAR;
+  const steps = [
+    { t: 1, code: 'df.select("nom", "ca")', e: [['A', 'C']], n: ['C'] },
+    { t: 4, code: '.join(df2, "id")', e: [['C', 'E'], ['D', 'E']], n: ['E'] },
+    { t: 7, code: '.filter(col("ca") > 1000)', e: [['E', 'B']], n: ['B'] },
+    { t: 10, code: '.groupBy("ville")', e: [['B', 'F']], n: ['F'] },
+  ];
+  star(P.A.x, P.A.y, 15, 0, ramp(t, .3, 1)); star(P.D.x, P.D.y, 15, 0, ramp(t, .3, 1));
+  label('source', P.A.x, P.A.y - 55, ramp(t, .3, 1), { size: 28 }); label('source 2', P.D.x, P.D.y - 55, ramp(t, .3, 1), { size: 28 });
+  for (const s of steps) {
+    const pr = ease(ramp(t, s.t, s.t + 1.5));
+    for (const [u, v] of s.e) edge(P[u], P[v], pr, 0);
+    for (const n of s.n) { star(P[n].x, P[n].y, 15, 0, ramp(t, s.t + 1.2, s.t + 1.7)); label(NAMES[n], P[n].x, P[n].y - 55, ramp(t, s.t + 1.2, s.t + 1.7), { size: 28 }); }
+    // ligne de code de l'appel courant
+    const next = steps[steps.indexOf(s) + 1];
+    const ca = Math.min(ramp(t, s.t - .2, s.t + .3), next ? 1 - ramp(t, next.t - .5, next.t - .1) : 1 - ramp(t, 13.6, 14.2));
+    text(s.code, 540, 330, 40, { font: MONO, color: GOLD, alpha: ca, glow: 12 });
+  }
+  // rien ne s'allume : sablier / "en attente"
+  const wait = ramp(t, 12, 12.8);
+  if (wait > 0) {
+    text('zᶻ', 980, 1300, 60, { color: CREAM, alpha: wait * (.5 + .3 * Math.sin(t * 3)), font: SERIF });
+    text('0 calcul exécuté', 540, 330, 40, { font: MONO, color: CREAM, alpha: ramp(t, 14.2, 14.7) * 0 });
+  }
+  ctx.restore();
+  keyBox(['Lazy evaluation'], A * ramp(t, 11.8, 12.6));
+}
+
+function scene3(t, A) {
+  ctx.save(); ctx.globalAlpha = A;
+  const k = ease(ramp(t, .3, 3));
+  const P = mix(P_STAR, P_DAG, k);
+  const arrows = ramp(t, 3, 4);
+  for (const [u, v] of E_RAW) edge(P[u], P[v], 1, 0, { arrow: arrows });
+  for (const n of NODES) {
+    star(P[n].x, P[n].y, 16, 0);
+    label(NAMES[n], P[n].x + (P[n].x < 540 ? -40 : 40), P[n].y - 52, 1, { align: P[n].x < 540 ? 'right' : 'left', size: 30 });
+  }
+  // flux source → résultat
+  const flow = ramp(t, 4.5, 9);
+  if (flow > 0) {
+    const path = [P.A, P.C, P.E, P.B, P.F];
+    const seg = flow * 4, i = Math.min(3, Math.floor(seg)), f = seg - i;
+    const x = lerp(path[i].x, path[i + 1].x, f), y = lerp(path[i].y, path[i + 1].y, f);
+    const g = ctx.createRadialGradient(x, y, 0, x, y, 40); g.addColorStop(0, 'rgba(255,240,190,0.95)'); g.addColorStop(1, 'rgba(255,240,190,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, 40, 0, 6.283); ctx.fill();
+  }
+  text('résultat', P_DAG.F.x, P_DAG.F.y + 70, 32, { color: GOLD, alpha: ramp(t, 4, 5), weight: 'italic' });
+  text('thème natal de ta requête', 540, 330, 38, { color: CREAM, alpha: ramp(t, 3.5, 4.5), weight: 'italic' });
+  ctx.restore();
+  keyBox(['DAG = lignée (lineage)'], A * ramp(t, 3.2, 4));
+}
+
+function scene4(t, A) {
+  ctx.save(); ctx.globalAlpha = A;
+  const ph = t < 2 ? 0 : t < 4.6 ? ease(ramp(t, 2, 4.6)) * .5 : .5 + ease(ramp(t, 8.5, 10)) * .5;
+  eclipse(540, 340, 58, ph, ramp(t, 1.5, 2.2));
+  const flash = Math.max(0, 1 - Math.abs(t - 4.8) / .5);
+  const p = ramp(t, 4.8, 8.6);
+  litGraph(P_DAG, E_RAW, D_RAW, p);
+  ['count()', 'show()', 'write()'].forEach((s, i) => {
+    const a = ramp(t, .4 + i * .4, .9 + i * .4);
+    label(s, 260 + i * 280, 1340, a, { size: 36, color: i === 0 ? '#ffe39a' : CREAM });
+  });
+  if (flash > 0) { ctx.fillStyle = `rgba(255,240,200,${flash * .35})`; ctx.fillRect(0, 0, W, H); }
+  ctx.restore();
+  keyBox(['Action = déclencheur'], A * ramp(t, 5, 5.8));
+}
+
+function crystal(x, y, r, a, t) {
+  if (a <= 0) return;
+  ctx.save(); ctx.globalAlpha *= a;
+  const g = ctx.createRadialGradient(x - r * .3, y - r * .3, r * .1, x, y, r);
+  g.addColorStop(0, 'rgba(255,255,255,0.9)'); g.addColorStop(.35, 'rgba(190,150,255,0.6)'); g.addColorStop(1, 'rgba(90,40,170,0.5)');
+  ctx.shadowColor = '#b98cff'; ctx.shadowBlur = 40; ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283); ctx.fill(); ctx.shadowBlur = 0;
+  ctx.fillStyle = GOLD; ctx.beginPath(); ctx.moveTo(x - r * .8, y + r * 1.25); ctx.lineTo(x + r * .8, y + r * 1.25); ctx.lineTo(x + r * .5, y + r * .85); ctx.lineTo(x - r * .5, y + r * .85); ctx.closePath(); ctx.fill();
+  for (let i = 0; i < 3; i++) { const an = t * 1.5 + i * 2.1; text('✦', x + Math.cos(an) * r * .5, y + Math.sin(an) * r * .4, 20, { color: CREAM }); }
+  ctx.restore();
+}
+function scene5(t, A) {
+  ctx.save(); ctx.globalAlpha = A;
+  crystal(170, 330, 58, ramp(t, .2, 1), t);
+  text('Catalyst', 250, 330, 42, { align: 'left', color: GOLD, alpha: ramp(t, .5, 1.2), glow: 12, weight: 'italic' });
+  // faisceau qui balaie la carte
+  const scan = ramp(t, 1.2, 3.8);
+  if (scan > 0 && scan < 1) {
+    const y = lerp(450, 1300, scan);
+    const g = ctx.createLinearGradient(0, y - 60, 0, y + 60);
+    g.addColorStop(0, 'rgba(185,140,255,0)'); g.addColorStop(.5, 'rgba(185,140,255,0.35)'); g.addColorStop(1, 'rgba(185,140,255,0)');
+    ctx.fillStyle = g; ctx.fillRect(80, y - 60, 920, 120);
+  }
+  // élagage des colonnes inutiles
+  const prune = ramp(t, 4, 5.2);
+  JUNK.forEach((j, i) => {
+    const a = 1 - prune;
+    edge(P_DAG.A, j, 1, 0, { dashed: true, alpha: a * .7 });
+    star(j.x, j.y, 9, 0, a);
+    if (prune > 0 && prune < 1) text('✕', j.x, j.y, 46, { color: '#ff9db0', alpha: Math.sin(prune * Math.PI) });
+  });
+  text('colonnes inutiles', 150, 760, 26, { color: CREAM, alpha: (1 - prune) * .8, weight: 'italic' });
+  // le filtre remonte vers la source (predicate pushdown)
+  const k = ease(ramp(t, 5.5, 8));
+  // select descend d'abord, puis filter remonte : les étiquettes ne se croisent pas
+  const kc = ease(ramp(t, 5.5, 6.8)), kb = ease(ramp(t, 6.4, 8));
+  const P = mix(P_DAG, P_OPT, k);
+  P.C = { x: lerp(P_DAG.C.x, P_OPT.C.x, kc), y: lerp(P_DAG.C.y, P_OPT.C.y, kc) };
+  P.B = { x: lerp(P_DAG.B.x, P_OPT.B.x, kb), y: lerp(P_DAG.B.y, P_OPT.B.y, kb) };
+  for (const [u, v] of E_RAW) edge(P[u], P[v], 1, 0, { arrow: 1, alpha: 1 - k });
+  for (const [u, v] of E_OPT) edge(P[u], P[v], 1, 0, { arrow: 1, alpha: k });
+  for (const n of NODES) {
+    star(P[n].x, P[n].y, 16, n === 'B' ? Math.sin(ramp(t, 5.5, 8.5) * Math.PI) : 0);
+    label(NAMES[n], P[n].x + (P[n].x < 540 ? -40 : 40), P[n].y - 52, 1, { align: P[n].x < 540 ? 'right' : 'left', size: 30, color: n === 'B' && k > 0 ? '#ffe39a' : undefined });
+  }
+  text('filtre plus tôt ↑', 120, 600, 30, { align: 'left', color: '#ffe39a', alpha: ramp(t, 7.8, 8.4), font: SERIF, weight: 'italic' });
+  ctx.restore();
+  const phases = ['Plan logique', '→ optimisé', '→ physique'];
+  keyBox([{ s: phases[0], a: 1 }, { s: phases[1], a: ramp(t, 4.5, 5.2) }, { s: phases[2], a: ramp(t, 8.3, 9) }], A * ramp(t, .8, 1.5), 1450);
+}
+
+const R6 = rng(99);
+const PARTS = Array.from({ length: 120 }, (_, i) => {
+  const s = i % 3, d = (s + 1) % 3;
+  const a0 = (-90 + s * 120 + 15 + R6() * 90) * Math.PI / 180, r0 = 90 + R6() * 270;
+  const a1 = (-90 + d * 120 + 15 + R6() * 90) * Math.PI / 180, r1 = 90 + R6() * 270;
+  return { s, a0, r0, a1, r1, delay: R6() * 3.5, sw: (R6() - .5) * 300, p: R6() * 6.28 };
+});
+const STAGE_COL = ['rgba(150,90,255,', 'rgba(232,196,106,', 'rgba(255,120,190,'];
+function scene6(t, A) {
+  ctx.save(); ctx.globalAlpha = A;
+  const cx = 540, cy = 860, R = 400;
+  const open = ease(ramp(t, .2, 1.8));
+  for (let s = 0; s < 3; s++) {
+    const a0 = (-90 + s * 120) * Math.PI / 180, a1 = a0 + 2.094 * open;
+    ctx.fillStyle = STAGE_COL[s] + '0.10)';
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, R, a0, a1); ctx.closePath(); ctx.fill();
+    const storm = ramp(t, 3, 3.5) * (1 - ramp(t, 10.5, 11.5));
+    ctx.strokeStyle = `rgba(255,230,170,${.5 + .5 * storm * (.5 + .5 * Math.sin(t * 20 + s))})`; ctx.lineWidth = 3 + 3 * storm;
+    ctx.shadowColor = GOLD; ctx.shadowBlur = 20 * storm;
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(a0) * R * open, cy + Math.sin(a0) * R * open); ctx.stroke(); ctx.shadowBlur = 0;
+    const m = a0 + 1.047;
+    text(`Maison ${['I', 'II', 'III'][s]}`, cx + Math.cos(m) * (R + 70), cy + Math.sin(m) * (R + 70) - 22, 34, { color: GOLD, alpha: ramp(t, 1, 1.8), weight: 'italic' });
+    text(`stage ${s + 1}`, cx + Math.cos(m) * (R + 70), cy + Math.sin(m) * (R + 70) + 22, 30, { font: MONO, color: CREAM, alpha: ramp(t, 1, 1.8) });
+  }
+  ctx.strokeStyle = GOLD_SOFT + '0.7)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(cx, cy, R, -Math.PI / 2, -Math.PI / 2 + 6.283 * open); ctx.stroke();
+  // les étoiles voyagent d'une maison à l'autre : le shuffle
+  const pos = (p, tt) => {
+    const k = ease(clamp((tt - 3 - p.delay) / 3.8));
+    const x0 = cx + Math.cos(p.a0) * p.r0, y0 = cy + Math.sin(p.a0) * p.r0;
+    const x1 = cx + Math.cos(p.a1) * p.r1, y1 = cy + Math.sin(p.a1) * p.r1;
+    const mx = cx + p.sw * Math.sin(p.p), my = cy + p.sw * Math.cos(p.p);
+    const u = 1 - k;
+    return [u * u * x0 + 2 * u * k * mx + k * k * x1 + Math.sin(tt * 2 + p.p) * 4, u * u * y0 + 2 * u * k * my + k * k * y1 + Math.cos(tt * 2 + p.p) * 4, k];
+  };
+  for (const p of PARTS) {
+    const [x, y, k] = pos(p, t), [px, py] = pos(p, t - .25);
+    const moving = k > 0 && k < 1;
+    const col = STAGE_COL[p.s];
+    if (moving) { ctx.strokeStyle = col + '0.6)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(x, y); ctx.stroke(); }
+    ctx.fillStyle = col + (ramp(t, .6, 1.6)) + ')'; ctx.beginPath(); ctx.arc(x, y, moving ? 6 : 5, 0, 6.283); ctx.fill();
+  }
+  const storm = ramp(t, 3, 3.6) * (1 - ramp(t, 10, 11));
+  text('RÉSEAU', cx, cy, 44, { font: MONO, color: '#ffe39a', alpha: storm * (.6 + .4 * Math.sin(t * 8)), glow: 20, weight: 'bold' });
+  text('moins de transits = plus de vitesse', 540, 330, 34, { color: CREAM, alpha: ramp(t, 6, 7), weight: 'italic' });
+  ctx.restore();
+  keyBox(['Shuffle = transit coûteux'], A * ramp(t, 3.4, 4.2));
+}
+
+function scene7(t, A) {
+  ctx.save(); ctx.globalAlpha = A;
+  const P = P_OPT;
+  let p = 0, from = 0, status = '', chip = '', ecl = -1;
+  if (t < 4.1) { ecl = ramp(t, 0, 1.2) * .5 + ramp(t, 3, 4) * .5; p = ramp(t, 1, 3.3); status = 'Calcul n°1'; chip = 'count()'; }
+  else if (t < 7.6) { ecl = ramp(t, 4.1, 5) * .5 + ramp(t, 6.6, 7.5) * .5; p = ramp(t, 4.8, 7.1); status = 'Calcul n°2 : tout recommence ↺'; chip = 'show()'; }
+  else { p = .75 + .25 * ramp(t, 8.6, 9.3); from = .75; status = 'Lecture depuis le cache'; chip = 'write()'; }
+  if (t >= 3.6 && t < 4.3) p *= 1 - ramp(t, 3.6, 4.1);
+  if (t >= 7.1 && t < 7.8) p *= 1 - ramp(t, 7.1, 7.6);
+  if (ecl >= 0) eclipse(160, 330, 44, ecl, 1);
+  const cached = ramp(t, 7.6, 8.4);
+  const cacheP = Math.max(p, cached > 0 ? .75 * cached : 0);
+  // dans la dernière phase, seule la fin du graphe se rallume (depuis E)
+  if (t >= 7.6) {
+    for (const [u, v] of E_OPT) edge(P[u], P[v], 1, 0, { arrow: 1, alpha: .5 });
+    const f = ramp(t, 8.6, 9.3);
+    edge(P.E, P.F, f, 1, { arrow: f >= 1 ? 1 : 0 });
+    for (const n of NODES) {
+      star(P[n].x, P[n].y, 16, n === 'F' ? (f >= 1 ? 1 : 0) : 0, n === 'E' ? 0 : .6);
+      label(NAMES[n], P[n].x + (P[n].x < 540 ? -40 : 40), P[n].y - 52, n === 'E' ? 1 : .6, { align: P[n].x < 540 ? 'right' : 'left', size: 30 });
+    }
+    // étoile fixe : cache
+    const e = P.E, pulse = .5 + .5 * Math.sin(t * 4);
+    const g = ctx.createRadialGradient(e.x, e.y, 0, e.x, e.y, 150);
+    g.addColorStop(0, `rgba(255,240,190,${.9 * cached})`); g.addColorStop(.4, `rgba(232,196,106,${.35 * cached})`); g.addColorStop(1, 'rgba(232,196,106,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(e.x, e.y, 150, 0, 6.283); ctx.fill();
+    ctx.save(); ctx.translate(e.x, e.y); ctx.rotate(t * .5); ctx.globalAlpha *= cached;
+    ctx.fillStyle = CREAM; ctx.shadowColor = GOLD; ctx.shadowBlur = 30; ctx.beginPath();
+    for (let i = 0; i < 16; i++) { const a = i / 16 * 6.283, rr = i % 2 ? 14 : 46 + 8 * pulse; ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); }
+    ctx.closePath(); ctx.fill(); ctx.restore();
+    ctx.strokeStyle = `rgba(255,230,170,${cached})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(e.x, e.y, 74, 0, 6.283 * cached); ctx.stroke();
+    label('.cache()', e.x + 130, e.y + 20, cached, { size: 34, color: '#ffe39a', align: 'left' });
+  } else {
+    litGraph(P, E_OPT, D_OPT, p);
+  }
+  void cacheP; void from;
+  label(chip, 900, 330, 1, { size: 36, color: '#ffe39a' });
+  text(status, 540, 1340, 36, { color: t >= 4.1 && t < 7.6 ? '#ffb0c4' : CREAM, weight: 'italic', glow: 10 });
+  ctx.restore();
+  keyBox([{ s: '2 actions = 2 calculs', a: 1 }, { s: '→ .cache()', a: ramp(t, 7.6, 8.3) }], A * ramp(t, 4.6, 5.3));
+}
+
+const TIPS = [['♈', 'explain()', ': lis ta carte'], ['♉', '', 'Filtre tôt, sélectionne peu'], ['♊', 'broadcast', ' les petites tables'], ['♋', 'cache()', ' ce qui est réutilisé'], ['♌', '', 'Évite les shuffles inutiles'], ['♍', 'coalesce()', ' avant d\'écrire']];
+function scene8(t, A) {
+  ctx.save(); ctx.globalAlpha = A;
+  text("Ton horoscope d'optimisation", 540, 330, 44, { color: GOLD, alpha: ramp(t, .2, 1), glow: 16, weight: 'italic' });
+  const dim = 1 - .55 * ramp(t, 6.6, 7.4);
+  TIPS.forEach(([z, code, rest], i) => {
+    const a = ease(ramp(t, 1 + i * .8, 1.6 + i * .8)) * dim;
+    if (a <= 0) return;
+    const y = 470 + i * 125, x = 110 + (1 - a / dim) * -40;
+    ctx.save(); ctx.globalAlpha *= a;
+    roundRect(x, y - 48, 860, 96, 20); ctx.fillStyle = 'rgba(16,4,36,0.7)'; ctx.fill();
+    ctx.strokeStyle = GOLD_SOFT + '0.6)'; ctx.lineWidth = 2; ctx.stroke();
+    text(z, x + 60, y, 52, { font: SANS, color: GOLD, glow: 16 });
+    ctx.font = `bold 38px ${MONO}`; const cw = code ? ctx.measureText(code).width : 0;
+    if (code) text(code, x + 120, y, 38, { font: MONO, color: '#ffe39a', align: 'left', weight: 'bold' });
+    text(rest, x + 120 + cw, y, 38, { font: SERIF, color: CREAM, align: 'left' });
+    ctx.restore();
+  });
+  const q = ramp(t, 7, 8.2);
+  if (q > 0) {
+    const g = ctx.createRadialGradient(540, 1280, 0, 540, 1280, 420);
+    g.addColorStop(0, `rgba(255,220,140,${.25 * q})`); g.addColorStop(1, 'rgba(255,220,140,0)');
+    ctx.fillStyle = g; ctx.fillRect(0, 900, W, 800);
+    text('Les astres ne mentent pas.', 540, 1250, 54, { color: CREAM, alpha: q, glow: 18, weight: 'italic' });
+    text('Ton DAG non plus.', 540, 1340, 64, { color: GOLD, alpha: ramp(t, 8, 9), glow: 26, weight: 'bold' });
+  }
+  ctx.restore();
+}
+
+const SCENE_FN = [scene1, scene2, scene3, scene4, scene5, scene6, scene7, scene8];
+function render(t) {
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.letterSpacing = '0px';
+  background(t);
+  // la roue du zodiaque, plus visible quand le DAG est sur la carte
+  const wA = .22 + .23 * win(t, 25, 35, 1.5) + .2 * win(t, 55, 68, 1.5) - .1 * win(t, 0, 10, 1);
+  wheel(t, 540, 880, 470, wA);
+  SCENES.forEach(([a, b], i) => {
+    const A = i === SCENES.length - 1 ? ramp(t, a, a + .6) * (1 - ramp(t, 89.4, 90)) : (i === 0 ? 1 - ramp(t, b - .6, b) : win(t, a, b, .6));
+    if (A > 0) SCENE_FN[i](t - a, A);
+  });
+  header(t);
+  subtitles(t);
+  // fondu au noir final
+  const end = ramp(t, 89.3, 90);
+  if (end > 0) { ctx.fillStyle = `rgba(0,0,0,${end})`; ctx.fillRect(0, 0, W, H); }
+}
+window.render = render;
+window.DURATION = DURATION;
+render(Number(new URLSearchParams(location.search).get('t') || 0));
+</script>
+</body>
+</html>
